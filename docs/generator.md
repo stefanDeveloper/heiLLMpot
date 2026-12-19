@@ -1,13 +1,12 @@
 # Generator Guide
 
-The generator creates JSON site definitions consumed by the honeybot. Each
-definition includes web routes, generated HTML, server fingerprint metadata,
-TLS profile data, users, fake credentials, and an SSH environment profile.
+The `generator/` package supports Web portal generation (`generator/web/`), pre-generated Linux SSH host bundles (`generator/ssh/`), and combined single-host generation through `python3 -m generator.cli --target web|ssh|all`.
+For SSH-specific stages, critics, and bundle layout, see [docs/ssh-honeypot.md](ssh-honeypot.md).
 
-## Basic Usage
+## Basic Usage (Web)
 
 ```bash
-python generator/generate_multi_route.py \
+python3 -m generator.cli --target web \
   --provider ollama \
   --models llama3.2:3b \
   --count 1 \
@@ -15,6 +14,8 @@ python generator/generate_multi_route.py \
   --country US \
   --language English
 ```
+
+(`python generator/generate_multi_route.py ...` remains supported as a backward-compatible alias.)
 
 Output files are written to `generated_sites/`.
 

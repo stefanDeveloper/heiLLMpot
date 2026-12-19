@@ -57,13 +57,26 @@ public:
                                const std::string& client_ip,
                                int                client_port,
                                const std::string& started_at,
-                               const GeoInfo&     geo);
+                               const GeoInfo&     geo,
+                               const std::string& service_type = "",
+                               const std::string& deployment_id = "",
+                               const std::string& participant_id = "",
+                               const std::string& condition = "");
     void        closeSession(const std::string& session_uuid,
                               const std::string& ended_at,
                               double             duration_sec);
     oatpp::Object<SessionDto> getSession(const std::string& session_uuid);
     std::vector<oatpp::Object<SessionDto>>
         listSessions(const std::string& node_id, int limit, int offset);
+    std::vector<oatpp::Object<StoredEventDto>>
+        listEvents(const std::string& protocol,
+                   const std::string& deployment_id,
+                   const std::string& client_ip,
+                   int limit);
+    oatpp::Object<CorrelationResponseDto>
+        correlateSessions(const std::string& client_ip,
+                          const std::string& deployment_id,
+                          int limit);
 
     // ── Event ingestion ──────────────────────────────────────────────────────
     void insertEvent(const std::string& session_uuid,
@@ -71,7 +84,10 @@ public:
                       const std::string& protocol,
                       const std::string& event_type,
                       const std::string& occurred_at,
-                      const std::string& raw_json);
+                      const std::string& raw_json,
+                      const std::string& ts_host_utc = "",
+                      const std::string& participant_id = "",
+                      const std::string& condition = "");
 
     void insertCredential(const std::string& session_uuid,
                            const std::string& node_id,

@@ -102,7 +102,7 @@ class DeploymentContext:
     @classmethod
     def builtin(cls, name: str) -> "DeploymentContext":
         """Load one of the bundled context presets by name."""
-        contexts_dir = Path(__file__).parent / "contexts"
+        contexts_dir = Path(__file__).resolve().parents[1] / "contexts"
         preset_path = contexts_dir / f"{name}.json"
         if preset_path.exists():
             return cls.from_json(str(preset_path))

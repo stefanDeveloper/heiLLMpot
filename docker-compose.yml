@@ -5,7 +5,9 @@ x-logging: &default-logging
     max-file: "3"
 
 services:
+  # ─── Orchestrator Profile ────────────────────────────────────────────────────
   postgres:
+    profiles: ["orchestrator"]
     image: postgres:16-alpine
     logging: *default-logging
     container_name: honeypot_postgres
@@ -17,7 +19,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
-      - internal
+      - telemetry_net
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-orchestrator_app} -d ${DB_NAME:-honeypot_db}"]
       interval: 10s
@@ -25,6 +27,7 @@ services:
       retries: 5
 
   orchestrator:
+    profiles: ["orchestrator"]
     build:
       context: ./orchestrator
       dockerfile: Dockerfile
@@ -52,7 +55,7 @@ services:
     ports:
       - "127.0.0.1:${ORCHESTRATOR_API_PORT:-8080}:8080"
     networks:
-      - internal
+      - telemetry_net
     expose:
       - "8080"
     healthcheck:
@@ -62,6 +65,7 @@ services:
       retries: 12
 
   nginx:
+    profiles: ["orchestrator"]
     image: nginx:1.27-alpine
     logging: *default-logging
     container_name: honeypot_nginx
@@ -79,7 +83,7 @@ services:
       - ./certs/server.key:/etc/nginx/ssl/server.key:ro
       - ./certs/ca.crt:/etc/nginx/ssl/ca.crt:ro
     networks:
-      - internal
+      - telemetry_net
       - external
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- --no-check-certificate https://127.0.0.1/health >/dev/null || exit 1"]
@@ -88,6 +92,7 @@ services:
       retries: 12
 
   dashboard:
+    profiles: ["orchestrator"]
     build:
       context: .
       dockerfile: dashboard/Dockerfile
@@ -110,25 +115,23 @@ services:
     ports:
       - "127.0.0.1:${DASHBOARD_PORT:-8090}:8090"
     networks:
-      - internal
+      - telemetry_net
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8090/health >/dev/null || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 12
 
+  # ─── Web Honeybot Profile (independent) ──────────────────────────────────────
   honeybot:
-    profiles: ["node"]
+    profiles: ["web", "node"]
     build:
-      context: ./honeybot
+      context: ./honeybot/web
       dockerfile: Dockerfile
     image: ${HONEYBOT_IMAGE:-heillmpot/honeybot:latest}
     logging: *default-logging
     container_name: honeypot_node
     restart: unless-stopped
-    depends_on:
-      orchestrator:
-        condition: service_healthy
     environment:
       HONEYPOT_LOG_FILE: /app/logs/honeypot.jsonl
       SITES_DIR: /app/generated_sites
@@ -145,16 +148,15 @@ services:
       CLIENT_KEY: /app/certs/${NODE_ID:-node-local-1}.key
       CA_CERT: /app/certs/ca.crt
     volumes:
-      - ./honeybot/config/honeypot.json:/app/config/honeypot.json:ro
+      - ./honeybot/web/config/honeypot.json:/app/config/honeypot.json:ro
       - ./generated_sites:/app/generated_sites:ro
       - ./certs:/app/certs:ro
       - honeybot_logs:/app/logs
     ports:
       - "${HONEYPOT_HTTP_PORT:-8081}:8081"
       - "${HONEYPOT_HTTPS_PORT:-8443}:8443"
-      - "${HONEYPOT_SSH_PORT:-2222}:2222"
     networks:
-      - internal
+      - telemetry_net
       - external
 
 volumes:
@@ -163,7 +165,7 @@ volumes:
   honeybot_logs:
 
 networks:
-  internal:
+  telemetry_net:
     driver: bridge
   external:
     driver: bridge

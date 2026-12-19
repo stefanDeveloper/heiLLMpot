@@ -48,10 +48,26 @@ GROUP BY protocol, username, password
 ORDER BY attempts DESC
 LIMIT 25;
 
-\echo '== Recent raw command events =='
-SELECT occurred_at, node_id, raw->'data'->>'client_ip' AS client_ip,
-       raw->'data'->>'command' AS command
+\echo '== Recent raw command events (legacy + hardened SSH) =='
+SELECT occurred_at, node_id, protocol, event_type,
+       COALESCE(raw->>'client_ip', raw->'data'->>'client_ip') AS client_ip,
+       COALESCE(raw->>'username', raw->'data'->>'username') AS username,
+       COALESCE(raw->>'command', raw->'data'->>'command') AS command
 FROM events
-WHERE event_type = 'command'
+WHERE event_type IN ('command', 'ssh_command')
 ORDER BY occurred_at DESC
+LIMIT 25;
+
+\echo '== Cross-protocol source IP pivots (Web + SSH) =='
+SELECT client_ip,
+       COUNT(*) FILTER (WHERE protocol = 'http') AS web_sessions,
+       COUNT(*) FILTER (WHERE protocol = 'ssh')  AS ssh_sessions,
+       MIN(started_at) AS first_seen,
+       MAX(started_at) AS last_seen
+FROM sessions
+WHERE client_ip IS NOT NULL
+GROUP BY client_ip
+HAVING COUNT(*) FILTER (WHERE protocol = 'http') > 0
+   AND COUNT(*) FILTER (WHERE protocol = 'ssh')  > 0
+ORDER BY last_seen DESC
 LIMIT 25;

@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 from ollama import Client
 
 # Load .env from project root
-load_dotenv(Path(__file__).parent.parent / ".env")
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 
 class OllamaClient:
