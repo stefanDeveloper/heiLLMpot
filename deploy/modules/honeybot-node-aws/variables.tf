@@ -36,33 +36,9 @@ variable "honeybot_image" {
 }
 
 variable "ssh_honeypot_enabled" {
-  description = "Whether to expose and start the SSH honeypot alongside Web."
+  description = "Whether to open port 2222 and start the SSH honeypot module."
   type        = bool
   default     = false
-}
-
-variable "ssh_honeybot_image" {
-  description = "Optional hardened OpenSSH honeybot image (leave empty unless deploying container SSH)."
-  type        = string
-  default     = ""
-}
-
-variable "ssh_shipper_image" {
-  description = "Optional SSH syslog shipper sidecar image."
-  type        = string
-  default     = ""
-}
-
-variable "ssh_honeypot_port" {
-  description = "Public TCP port for the SSH honeypot (22 on combined hosts when admin_ssh_port is moved, or 2222)."
-  type        = number
-  default     = 2222
-}
-
-variable "admin_ssh_port" {
-  description = "Host OpenSSH management port (set to e.g. 22222 when ssh_honeypot_port = 22)."
-  type        = number
-  default     = 22
 }
 
 variable "ssl_ca_cert" {

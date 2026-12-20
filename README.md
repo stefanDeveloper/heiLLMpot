@@ -28,13 +28,12 @@ to study attacker behavior against realistic, context-aware application fronts.
 
 The project combines:
 
-- A multi-provider LLM generator for Web portals (`generator/web/`) and standalone Cloud-Init Linux VM bundles (`generator/ssh/`) sharing generic helpers (`generator/shared/`)
-- A C++ HTTP/HTTPS honeybot runtime (`honeybot/web/`) with generated-site rotation
-- A KVM/QEMU virtual machine SSH honeypot builder, CoW linked-clone lifecycle manager, and out-of-band `virtio-serial`/syslog host collector (`honeybot/ssh/`)
-- An Oat++ orchestrator API (`orchestrator/`) with PostgreSQL storage, JWT node auth, host-enriched study metadata, and Web/SSH telemetry ingestion
-- A Dockerized React dashboard (`dashboard/`) for live orchestrator telemetry
-- An nginx TLS/mTLS edge (`nginx/`) for production-style central collection
-- Local analysis and verification scripts (`analysis/`, `scripts/`)
+- A multi-provider LLM generator for fake portals and SSH profiles
+- A C++ HTTP/HTTPS honeybot runtime with generated-site rotation
+- An Oat++ orchestrator API with PostgreSQL storage and JWT node auth
+- A Dockerized React dashboard for live orchestrator telemetry
+- An nginx TLS/mTLS edge for production-style central collection
+- Local analysis scripts for JSONL logs and database summaries
 
 > Safety note: run this only in isolated environments where you are authorized
 > to collect traffic. Treat captured credentials, IPs, commands, and payloads as
@@ -171,63 +170,32 @@ For a guided terminal UI:
 python generator/generate_multi_route.py --interactive
 ```
 
-See [docs/generator.md](docs/generator.md) for provider configuration and [docs/ssh-honeypot.md](docs/ssh-honeypot.md) for the pre-generated SSH honeypot pipeline, containment model, and verification workflow.
-
-### Unified Web, SSH, and Combined Generation
-
-```bash
-# Web portal generation (existing CLI flags preserved)
-python3 -m generator.cli --target web --provider ollama --models llama3.2:3b --context university
-
-# Pre-generated SSH host bundle (LLM-backed or deterministic --offline-fixture)
-python3 -m generator.cli --target ssh --provider ollama --model llama3.2:3b --context university --deployment-id campus-01
-python3 -m generator.cli --target ssh --offline-fixture --context university --deployment-id local-default
-
-# Combined Web + SSH generation (bridges Web routes, domain, and staff into /var/www and /home)
-python3 -m generator.cli --target all --provider ollama --model llama3.2:3b --context university --deployment-id campus-01
-```
+See [docs/generator.md](docs/generator.md) for provider configuration, context
+authoring, and quality controls.
 
 ## Repository Layout
 
 ```text
-generator/
-  shared/        Shared LLM clients, schemas, InstitutionContext, CrossServiceManifest
-  web/           Web portal multi-agent generation pipeline (sitegen)
-  ssh/           4-stage pre-generated SSH host & overlay compiler
-  cli.py         Unified entrypoint (--target web|ssh|all)
-honeybot/
-  shared/        Shared Orchestrator telemetry client & wire schemas
-  web/           C++ HTTP/HTTPS honeypot runtime
-  ssh/           Hardened Debian 12 OpenSSH image, launcher, and syslog shipper sidecar
+generator/       LLM clients, contexts, prompts, TUI, and site pipeline
+honeybot/        C++ HTTP/HTTPS honeypot runtime
 orchestrator/    C++ Oat++ API, auth, controllers, database client, worker
 dashboard/       Next.js live telemetry UI and server-side snapshot API
 nginx/           TLS/mTLS reverse proxy configuration
-deploy/          OpenTofu AWS modules and single-IP combined-host Compose templates
 analysis/        SQL and local log analysis outputs
-scripts/         PKI, node registration, SSH egress firewall, and SSH pre-flight verifier
-tests/           Regression, bridge, SSH pipeline/critic, and shipper unit tests
-docs/            Architecture, generator, and SSH honeypot guides
+scripts/         PKI, node registration, and log analysis helpers
+docs/            Public-facing docs and project assets
 ```
 
 ## Useful Commands
 
 ```bash
-make up                    # build and start postgres, orchestrator, nginx, dashboard
-make up-web                # start central stack + Web honeybot profile
-make up-ssh                # start central stack + hardened OpenSSH honeybot + shipper
-make up-full               # start combined Web + SSH honeypot stack
-make reset-ssh             # recreate ephemeral SSH honeybot container & host keys
-make generate-web          # run Web generator pipeline
-make generate-ssh          # run SSH generator pipeline
-make generate-all          # generate matched Web + SSH artifacts
-make verify-ssh            # run offline (+ optional --runtime) SSH bundle verification
-make test                  # run automated regression & unit test suite
-make dashboard             # build and start only the React dashboard
-make up-node               # legacy alias for starting the Web honeybot profile
-make logs                  # follow Docker Compose logs
-make db-shell              # open psql inside the Postgres container
-make db-analysis           # run SQL analysis queries
-make down                  # stop the stack
+make up              # build and start postgres, orchestrator, nginx
+make dashboard       # build and start only the React dashboard
+make up-node         # build and start the optional honeybot profile
+make logs            # follow Docker Compose logs
+make db-shell        # open psql inside the Postgres container
+make db-analysis     # run SQL analysis queries
+make down            # stop the stack
 ```
 
 ## Public Release Notes

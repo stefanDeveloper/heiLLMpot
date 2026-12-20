@@ -45,10 +45,14 @@ Generated HTML is post-processed with a deterministic contract that keeps links
 inside known routes, injects responsive layout guard CSS, and rejects truncated
 or unbalanced markup.
 
-### Honeybot (`honeybot/web/` and `honeybot/ssh/`)
+### Honeybot
 
-- **Web Honeybot (`honeybot/web/`):** The C++ honeybot serves generated sites over HTTP and HTTPS. It records structured request events, session metadata, credentials, and HTTP request details, forwarding batches asynchronously to the Orchestrator.
-- **Hardened SSH Honeybot (`honeybot/ssh/`):** A real Debian 12 `openssh-server` container baked offline from `artifacts/<deployment_id>/ssh/`. Interactive commands, PAM sessions, SFTP file transfers, and auth attempts are emitted over a one-way `/dev/log` UNIX datagram socket to the `ssh-log-shipper` sidecar, keeping Orchestrator credentials and internal network access completely outside the SSH container. See [docs/ssh-honeypot.md](ssh-honeypot.md).
+The C++ honeybot serves generated sites over HTTP and HTTPS. It records
+structured request events, session metadata, credentials, HTTP request details,
+and honeypot protocol events. Orchestrator forwarding is asynchronous and can be
+disabled for local-only experiments.
+
+SSH support is scaffolded in the runtime but disabled by default.
 
 ### Orchestrator
 

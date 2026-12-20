@@ -4,12 +4,8 @@ certs
 generated_sites
 analysis/output
 local-default.json
-/*_*.json
+*_*.json
 **/build
-!build
-!build/ssh_bundle
-!build/ssh_bundle/**
-**/operator_credentials.json
 **/CMakeFiles
 **/_deps
 **/vcpkg

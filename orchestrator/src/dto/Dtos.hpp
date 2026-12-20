@@ -12,27 +12,18 @@ class EventDto : public oatpp::DTO {
     DTO_INIT(EventDto, DTO)
 
     DTO_FIELD(String, node_id);           // "node-eu-west-1"
-    DTO_FIELD(String, deployment_id);     // optional shared Web/SSH deployment identifier
-    DTO_FIELD(String, participant_id);    // host-enriched study participant identifier
-    DTO_FIELD(String, condition);         // host-enriched experimental condition
-    DTO_FIELD(String, ts_host_utc);       // host-captured UTC receipt timestamp
-    DTO_FIELD(String, service_type);      // "web" | "ssh" (optional; derived from protocol if absent)
     DTO_FIELD(String, protocol);          // "http" | "ssh"
-    DTO_FIELD(String, event_type);        // "request" | "credential" | "ssh_auth" | "ssh_command" | …
+    DTO_FIELD(String, event_type);        // "request" | "credential" | "command" | …
     DTO_FIELD(String, timestamp);         // ISO-8601 from the honeypot logger
     DTO_FIELD(String, session_ref);       // session_id / connection_id
     DTO_FIELD(String, session_id);        // legacy/local HTTP field
     DTO_FIELD(String, connection_id);     // legacy/local SSH field
     DTO_FIELD(String, client_ip);
-    DTO_FIELD(String, source_ip);         // alias used by SSH shipper events
     DTO_FIELD(Int32,  client_port);
 
     // protocol-specific fields forwarded as sub-objects
     DTO_FIELD(String, username);
     DTO_FIELD(String, password);
-    DTO_FIELD(String, auth_method);       // "password" | "publickey" | …
-    DTO_FIELD(Boolean, success);          // explicit auth outcome (SSH)
-    DTO_FIELD(Float64, duration_sec);     // session duration on ssh_session_end
     DTO_FIELD(String, path);
     DTO_FIELD(String, method);
     DTO_FIELD(Int32,  status_code);
@@ -87,10 +78,6 @@ class SessionDto : public oatpp::DTO {
     DTO_FIELD(String, id);
     DTO_FIELD(String, node_id);
     DTO_FIELD(String, protocol);
-    DTO_FIELD(String, service_type);      // "web" | "ssh" | "unknown"
-    DTO_FIELD(String, deployment_id);
-    DTO_FIELD(String, participant_id);
-    DTO_FIELD(String, condition);
     DTO_FIELD(String, client_ip);
     DTO_FIELD(Int32,  client_port);
     DTO_FIELD(String, geo_country);
@@ -144,33 +131,6 @@ class StatsResponseDto : public oatpp::DTO {
     DTO_FIELD(Int64, total_humans);
     DTO_FIELD(Int64, total_unknown);
     DTO_FIELD(Int64, active_nodes);
-};
-
-// Stored raw event returned by GET /api/v1/events
-class StoredEventDto : public oatpp::DTO {
-    DTO_INIT(StoredEventDto, DTO)
-    DTO_FIELD(Int64,  id);
-    DTO_FIELD(String, session_id);
-    DTO_FIELD(String, node_id);
-    DTO_FIELD(String, deployment_id);
-    DTO_FIELD(String, participant_id);
-    DTO_FIELD(String, condition);
-    DTO_FIELD(String, service_type);
-    DTO_FIELD(String, protocol);
-    DTO_FIELD(String, event_type);
-    DTO_FIELD(String, client_ip);
-    DTO_FIELD(String, occurred_at);
-    DTO_FIELD(String, ts_host_utc);
-    DTO_FIELD(String, raw_json);
-};
-
-// Cross-protocol Web <-> SSH correlation summary
-class CorrelationResponseDto : public oatpp::DTO {
-    DTO_INIT(CorrelationResponseDto, DTO)
-    DTO_FIELD(String, client_ip);
-    DTO_FIELD(String, deployment_id);
-    DTO_FIELD(List<Object<SessionDto>>, web_sessions);
-    DTO_FIELD(List<Object<SessionDto>>, ssh_sessions);
 };
 
 // Generic response wrapper

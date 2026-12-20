@@ -36,14 +36,6 @@ write_files:
       ${indent(6, ssl_client_key)}
 
 runcmd:
-  # ── Move host management sshd if SSH honeypot claims TCP/22 ────────────────
-  - |
-    if [ "${admin_ssh_port}" != "22" ]; then
-      sed -i '/^#*Port /d' /etc/ssh/sshd_config
-      echo "Port ${admin_ssh_port}" >> /etc/ssh/sshd_config
-      systemctl restart ssh || systemctl restart sshd || true
-    fi
-
   # ── Enable Docker ──────────────────────────────────────────────────────────
   - systemctl enable docker
   - systemctl start docker
@@ -101,7 +93,7 @@ runcmd:
         "active_site": "${active_site}"
       },
       "ssh": {
-        "enabled": ${ssh_honeybot_image != "" ? "false" : ssh_enabled},
+        "enabled": ${ssh_enabled},
         "listen_addr": "0.0.0.0",
         "port": 2222
       },
@@ -138,43 +130,5 @@ runcmd:
       ${honeybot_image}
 
     echo "[heiLLMpot] Honeybot container started for node: ${node_id}"
-
-  # ── Optional Hardened OpenSSH Container + Shipper Sidecar ──────────────────
-  - |
-    if [ "${ssh_enabled}" = "true" ] && [ -n "${ssh_honeybot_image}" ] && [ -n "${ssh_shipper_image}" ]; then
-      docker network create --driver bridge \
-        -o com.docker.network.bridge.enable_ip_masquerade=false \
-        -o com.docker.network.bridge.enable_icc=false \
-        --subnet 172.30.240.0/24 ssh_ingress || true
-      iptables -I DOCKER-USER 1 -s 172.30.240.0/24 -j REJECT --reject-with icmp-net-unreachable
-      iptables -I DOCKER-USER 1 -s 172.30.240.0/24 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-      docker volume create ssh_telemetry_sock
-
-      JWT_TOKEN=$(cat /app/config/honeypot.token)
-      docker pull ${ssh_shipper_image}
-      docker run -d --name ssh-log-shipper --restart unless-stopped \
-        -e ORCHESTRATOR_URL="${orchestrator_url}" \
-        -e NODE_ID="${node_id}" \
-        -e JWT_TOKEN="$JWT_TOKEN" \
-        -e CLIENT_CERT=/app/certs/client.crt \
-        -e CLIENT_KEY=/app/certs/client.key \
-        -e CA_CERT=/app/certs/ca.crt \
-        -v ssh_telemetry_sock:/run/systemd/journal \
-        -v /app/certs:/app/certs:ro \
-        -v /app/logs:/app/logs \
-        ${ssh_shipper_image}
-
-      docker pull ${ssh_honeybot_image}
-      docker run -d --name ssh-honeybot --restart unless-stopped \
-        --network ssh_ingress \
-        --cap-drop ALL \
-        --cap-add CHOWN --cap-add SETUID --cap-add SETGID \
-        --cap-add SYS_CHROOT --cap-add NET_BIND_SERVICE \
-        --cap-add DAC_OVERRIDE --cap-add KILL --cap-add AUDIT_WRITE \
-        --pids-limit 256 --memory 512m \
-        -v ssh_telemetry_sock:/run/systemd/journal \
-        -p ${ssh_honeypot_port}:22 \
-        ${ssh_honeybot_image}
-    fi
 
 final_message: "heiLLMpot honeybot bootstrap complete for node ${node_id}."
