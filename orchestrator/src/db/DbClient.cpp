@@ -201,26 +201,39 @@ std::string DbClient::upsertSession(const std::string& node_id,
                                      const std::string& client_ip,
                                      int                client_port,
                                      const std::string& started_at,
-                                     const GeoInfo&     geo) {
+                                     const GeoInfo&     geo,
+                                     const std::string& service_type,
+                                     const std::string& deployment_id,
+                                     const std::string& participant_id,
+                                     const std::string& condition) {
     std::lock_guard<std::mutex> lock(m_mutex);
     std::string port_str  = std::to_string(client_port);
     std::string asn_str   = std::to_string(geo.asn);
+    std::string svc       = service_type.empty()
+        ? (protocol == "ssh" ? "ssh" : (protocol == "http" ? "web" : "unknown"))
+        : service_type;
     const char* params[] = {
         node_id.c_str(), protocol.c_str(), session_ref.c_str(),
         client_ip.c_str(), port_str.c_str(), started_at.c_str(),
         geo.country.c_str(), geo.country_iso.c_str(), geo.city.c_str(),
-        asn_str.c_str(), geo.org.c_str()
+        asn_str.c_str(), geo.org.c_str(), svc.c_str(), deployment_id.c_str(),
+        participant_id.c_str(), condition.c_str()
     };
     auto* res = execParams(
         "INSERT INTO sessions"
         "  (node_id,protocol,session_ref,client_ip,client_port,started_at,"
-        "   geo_country,geo_country_iso,geo_city,geo_asn,geo_org)"
+        "   geo_country,geo_country_iso,geo_city,geo_asn,geo_org,service_type,deployment_id,"
+        "   participant_id,condition)"
         " VALUES($1,$2,$3,NULLIF($4,'')::inet,$5::int,"
         "        COALESCE(NULLIF($6,'')::timestamptz, NOW()),"
-        "        $7,$8,$9,$10::int,$11)"
-        " ON CONFLICT(node_id,session_ref) DO NOTHING"
+        "        $7,$8,$9,$10::int,$11,$12,NULLIF($13,''),$14,$15)"
+        " ON CONFLICT(node_id,session_ref) DO UPDATE"
+        "   SET deployment_id  = COALESCE(sessions.deployment_id, EXCLUDED.deployment_id),"
+        "       service_type   = COALESCE(sessions.service_type, EXCLUDED.service_type),"
+        "       participant_id = COALESCE(NULLIF(sessions.participant_id,''), EXCLUDED.participant_id),"
+        "       condition      = COALESCE(NULLIF(sessions.condition,''), EXCLUDED.condition)"
         " RETURNING id",
-        11, params);
+        15, params);
 
     std::string uuid;
     if (PQntuples(res) > 0) {
@@ -239,13 +252,35 @@ std::string DbClient::upsertSession(const std::string& node_id,
     return uuid;
 }
 
+void DbClient::closeSession(const std::string& session_uuid,
+                            const std::string& ended_at,
+                            double             duration_sec) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    std::string dur_str = duration_sec > 0.0 ? std::to_string(duration_sec) : "";
+    const char* params[] = {
+        session_uuid.c_str(), ended_at.c_str(), dur_str.c_str()
+    };
+    auto* res = execParams(
+        "UPDATE sessions "
+        "SET ended_at = COALESCE(NULLIF($2,'')::timestamptz, NOW()), "
+        "    duration_sec = COALESCE("
+        "        NULLIF($3,'')::double precision, "
+        "        GREATEST(0.0, EXTRACT(EPOCH FROM (COALESCE(NULLIF($2,'')::timestamptz, NOW()) - started_at)))"
+        "    ) "
+        "WHERE id = $1::uuid",
+        3, params);
+    PQclear(res);
+}
+
 oatpp::Object<SessionDto> DbClient::getSession(const std::string& session_uuid) {
     std::lock_guard<std::mutex> lock(m_mutex);
     const char* params[] = {session_uuid.c_str()};
     auto* res = execParams(
         "SELECT s.id, s.node_id, s.protocol, s.client_ip::text, s.client_port, "
         "  s.geo_country, s.geo_city, s.geo_org, s.started_at, s.ended_at, "
-        "  s.duration_sec, s.event_count, bc.label, bc.confidence "
+        "  s.duration_sec, s.event_count, bc.label, bc.confidence, "
+        "  COALESCE(s.service_type, CASE WHEN s.protocol='ssh' THEN 'ssh' WHEN s.protocol='http' THEN 'web' ELSE 'unknown' END), "
+        "  COALESCE(s.deployment_id, ''), COALESCE(s.participant_id, ''), COALESCE(s.condition, '') "
         "FROM sessions s "
         "LEFT JOIN bot_classifications bc ON bc.session_id=s.id "
         "WHERE s.id=$1::uuid",
@@ -253,25 +288,29 @@ oatpp::Object<SessionDto> DbClient::getSession(const std::string& session_uuid) 
 
     if (PQntuples(res) == 0) { PQclear(res); return nullptr; }
 
-    auto dto           = SessionDto::createShared();
-    dto->id            = safeStr(res, 0, 0);
-    dto->node_id       = safeStr(res, 0, 1);
-    dto->protocol      = safeStr(res, 0, 2);
-    dto->client_ip     = safeStr(res, 0, 3);
-    auto port_s        = safeStr(res, 0, 4);
-    dto->client_port   = port_s.empty() ? 0 : std::stoi(port_s);
-    dto->geo_country   = safeStr(res, 0, 5);
-    dto->geo_city      = safeStr(res, 0, 6);
-    dto->geo_org       = safeStr(res, 0, 7);
-    dto->started_at    = safeStr(res, 0, 8);
-    dto->ended_at      = safeStr(res, 0, 9);
-    auto dur_s         = safeStr(res, 0, 10);
-    dto->duration_sec  = dur_s.empty() ? 0.0 : std::stod(dur_s);
-    auto cnt_s         = safeStr(res, 0, 11);
-    dto->event_count   = cnt_s.empty() ? 0 : std::stoi(cnt_s);
+    auto dto            = SessionDto::createShared();
+    dto->id             = safeStr(res, 0, 0);
+    dto->node_id        = safeStr(res, 0, 1);
+    dto->protocol       = safeStr(res, 0, 2);
+    dto->client_ip      = safeStr(res, 0, 3);
+    auto port_s         = safeStr(res, 0, 4);
+    dto->client_port    = port_s.empty() ? 0 : std::stoi(port_s);
+    dto->geo_country    = safeStr(res, 0, 5);
+    dto->geo_city       = safeStr(res, 0, 6);
+    dto->geo_org        = safeStr(res, 0, 7);
+    dto->started_at     = safeStr(res, 0, 8);
+    dto->ended_at       = safeStr(res, 0, 9);
+    auto dur_s          = safeStr(res, 0, 10);
+    dto->duration_sec   = dur_s.empty() ? 0.0 : std::stod(dur_s);
+    auto cnt_s          = safeStr(res, 0, 11);
+    dto->event_count    = cnt_s.empty() ? 0 : std::stoi(cnt_s);
     dto->classification = safeStr(res, 0, 12);
-    auto conf_s        = safeStr(res, 0, 13);
-    dto->confidence    = conf_s.empty() ? 0.0 : std::stod(conf_s);
+    auto conf_s         = safeStr(res, 0, 13);
+    dto->confidence     = conf_s.empty() ? 0.0 : std::stod(conf_s);
+    dto->service_type   = safeStr(res, 0, 14);
+    dto->deployment_id  = safeStr(res, 0, 15);
+    dto->participant_id = safeStr(res, 0, 16);
+    dto->condition      = safeStr(res, 0, 17);
     PQclear(res);
     return dto;
 }
@@ -286,7 +325,9 @@ DbClient::listSessions(const std::string& node_id, int limit, int offset) {
     std::string sql =
         "SELECT s.id, s.node_id, s.protocol, s.client_ip::text, s.client_port, "
         "  s.geo_country, s.geo_city, s.geo_org, s.started_at, s.ended_at, "
-        "  s.duration_sec, s.event_count, bc.label, bc.confidence "
+        "  s.duration_sec, s.event_count, bc.label, bc.confidence, "
+        "  COALESCE(s.service_type, CASE WHEN s.protocol='ssh' THEN 'ssh' WHEN s.protocol='http' THEN 'web' ELSE 'unknown' END), "
+        "  COALESCE(s.deployment_id, ''), COALESCE(s.participant_id, ''), COALESCE(s.condition, '') "
         "FROM sessions s "
         "LEFT JOIN bot_classifications bc ON bc.session_id=s.id ";
     if (filter) sql += "WHERE s.node_id=$1 ";
@@ -306,29 +347,146 @@ DbClient::listSessions(const std::string& node_id, int limit, int offset) {
 
     std::vector<oatpp::Object<SessionDto>> result;
     for (int i = 0; i < PQntuples(res); ++i) {
-        auto dto           = SessionDto::createShared();
-        dto->id            = safeStr(res, i, 0);
-        dto->node_id       = safeStr(res, i, 1);
-        dto->protocol      = safeStr(res, i, 2);
-        dto->client_ip     = safeStr(res, i, 3);
-        auto ps            = safeStr(res, i, 4);
-        dto->client_port   = ps.empty() ? 0 : std::stoi(ps);
-        dto->geo_country   = safeStr(res, i, 5);
-        dto->geo_city      = safeStr(res, i, 6);
-        dto->geo_org       = safeStr(res, i, 7);
-        dto->started_at    = safeStr(res, i, 8);
-        dto->ended_at      = safeStr(res, i, 9);
-        auto ds            = safeStr(res, i, 10);
-        dto->duration_sec  = ds.empty() ? 0.0 : std::stod(ds);
-        auto cs            = safeStr(res, i, 11);
-        dto->event_count   = cs.empty() ? 0 : std::stoi(cs);
+        auto dto            = SessionDto::createShared();
+        dto->id             = safeStr(res, i, 0);
+        dto->node_id        = safeStr(res, i, 1);
+        dto->protocol       = safeStr(res, i, 2);
+        dto->client_ip      = safeStr(res, i, 3);
+        auto ps             = safeStr(res, i, 4);
+        dto->client_port    = ps.empty() ? 0 : std::stoi(ps);
+        dto->geo_country    = safeStr(res, i, 5);
+        dto->geo_city       = safeStr(res, i, 6);
+        dto->geo_org        = safeStr(res, i, 7);
+        dto->started_at     = safeStr(res, i, 8);
+        dto->ended_at       = safeStr(res, i, 9);
+        auto ds             = safeStr(res, i, 10);
+        dto->duration_sec   = ds.empty() ? 0.0 : std::stod(ds);
+        auto cs             = safeStr(res, i, 11);
+        dto->event_count    = cs.empty() ? 0 : std::stoi(cs);
         dto->classification = safeStr(res, i, 12);
-        auto cf            = safeStr(res, i, 13);
-        dto->confidence    = cf.empty() ? 0.0 : std::stod(cf);
+        auto cf             = safeStr(res, i, 13);
+        dto->confidence     = cf.empty() ? 0.0 : std::stod(cf);
+        dto->service_type   = safeStr(res, i, 14);
+        dto->deployment_id  = safeStr(res, i, 15);
+        dto->participant_id = safeStr(res, i, 16);
+        dto->condition      = safeStr(res, i, 17);
         result.push_back(dto);
     }
     PQclear(res);
     return result;
+}
+
+std::vector<oatpp::Object<StoredEventDto>>
+DbClient::listEvents(const std::string& protocol,
+                     const std::string& deployment_id,
+                     const std::string& client_ip,
+                     int limit) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    int clamped = (limit <= 0 || limit > 500) ? 100 : limit;
+    std::string lim_str = std::to_string(clamped);
+    const char* params[] = {
+        protocol.c_str(), deployment_id.c_str(), client_ip.c_str(), lim_str.c_str()
+    };
+    auto* res = execParams(
+        "SELECT e.id, COALESCE(e.session_id::text,''), e.node_id, "
+        "  COALESCE(s.deployment_id,''), "
+        "  COALESCE(NULLIF(e.participant_id,''), COALESCE(s.participant_id,'')), "
+        "  COALESCE(NULLIF(e.condition,''), COALESCE(s.condition,'')), "
+        "  COALESCE(s.service_type, CASE WHEN e.protocol='ssh' THEN 'ssh' WHEN e.protocol='http' THEN 'web' ELSE 'unknown' END), "
+        "  e.protocol, e.event_type, COALESCE(s.client_ip::text,''), "
+        "  e.occurred_at::text, COALESCE(e.ts_host_utc::text,''), e.raw::text "
+        "FROM events e "
+        "LEFT JOIN sessions s ON s.id = e.session_id "
+        "WHERE ($1 = '' OR e.protocol = $1) "
+        "  AND ($2 = '' OR s.deployment_id = $2) "
+        "  AND ($3 = '' OR s.client_ip = NULLIF($3,'')::inet) "
+        "ORDER BY e.occurred_at DESC "
+        "LIMIT $4::int",
+        4, params);
+
+    std::vector<oatpp::Object<StoredEventDto>> out;
+    for (int i = 0; i < PQntuples(res); ++i) {
+        auto dto            = StoredEventDto::createShared();
+        auto id_s           = safeStr(res, i, 0);
+        dto->id             = id_s.empty() ? 0 : std::stoll(id_s);
+        dto->session_id     = safeStr(res, i, 1);
+        dto->node_id        = safeStr(res, i, 2);
+        dto->deployment_id  = safeStr(res, i, 3);
+        dto->participant_id = safeStr(res, i, 4);
+        dto->condition      = safeStr(res, i, 5);
+        dto->service_type   = safeStr(res, i, 6);
+        dto->protocol       = safeStr(res, i, 7);
+        dto->event_type     = safeStr(res, i, 8);
+        dto->client_ip      = safeStr(res, i, 9);
+        dto->occurred_at    = safeStr(res, i, 10);
+        dto->ts_host_utc    = safeStr(res, i, 11);
+        dto->raw_json       = safeStr(res, i, 12);
+        out.push_back(dto);
+    }
+    PQclear(res);
+    return out;
+}
+
+oatpp::Object<CorrelationResponseDto>
+DbClient::correlateSessions(const std::string& client_ip,
+                            const std::string& deployment_id,
+                            int limit) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    int clamped = (limit <= 0 || limit > 200) ? 50 : limit;
+    std::string lim_str = std::to_string(clamped);
+    const char* params[] = {
+        client_ip.c_str(), deployment_id.c_str(), lim_str.c_str()
+    };
+    auto* res = execParams(
+        "SELECT s.id, s.node_id, s.protocol, COALESCE(s.client_ip::text,''), s.client_port, "
+        "  s.geo_country, s.geo_city, s.geo_org, s.started_at, s.ended_at, "
+        "  s.duration_sec, s.event_count, bc.label, bc.confidence, "
+        "  COALESCE(s.service_type, CASE WHEN s.protocol='ssh' THEN 'ssh' WHEN s.protocol='http' THEN 'web' ELSE 'unknown' END), "
+        "  COALESCE(s.deployment_id,'') "
+        "FROM sessions s "
+        "LEFT JOIN bot_classifications bc ON bc.session_id=s.id "
+        "WHERE ($1 = '' OR s.client_ip = NULLIF($1,'')::inet) "
+        "  AND ($2 = '' OR s.deployment_id = $2) "
+        "ORDER BY s.started_at DESC "
+        "LIMIT $3::int",
+        3, params);
+
+    auto resp = CorrelationResponseDto::createShared();
+    resp->client_ip     = client_ip;
+    resp->deployment_id = deployment_id;
+    resp->web_sessions  = oatpp::List<oatpp::Object<SessionDto>>::createShared();
+    resp->ssh_sessions  = oatpp::List<oatpp::Object<SessionDto>>::createShared();
+
+    for (int i = 0; i < PQntuples(res); ++i) {
+        auto dto            = SessionDto::createShared();
+        dto->id             = safeStr(res, i, 0);
+        dto->node_id        = safeStr(res, i, 1);
+        dto->protocol       = safeStr(res, i, 2);
+        dto->client_ip      = safeStr(res, i, 3);
+        auto ps             = safeStr(res, i, 4);
+        dto->client_port    = ps.empty() ? 0 : std::stoi(ps);
+        dto->geo_country    = safeStr(res, i, 5);
+        dto->geo_city       = safeStr(res, i, 6);
+        dto->geo_org        = safeStr(res, i, 7);
+        dto->started_at     = safeStr(res, i, 8);
+        dto->ended_at       = safeStr(res, i, 9);
+        auto ds             = safeStr(res, i, 10);
+        dto->duration_sec   = ds.empty() ? 0.0 : std::stod(ds);
+        auto cs             = safeStr(res, i, 11);
+        dto->event_count    = cs.empty() ? 0 : std::stoi(cs);
+        dto->classification = safeStr(res, i, 12);
+        auto cf             = safeStr(res, i, 13);
+        dto->confidence     = cf.empty() ? 0.0 : std::stod(cf);
+        dto->service_type   = safeStr(res, i, 14);
+        dto->deployment_id  = safeStr(res, i, 15);
+        if (dto->service_type == "ssh" || dto->protocol == "ssh") {
+            resp->ssh_sessions->push_back(dto);
+        } else {
+            resp->web_sessions->push_back(dto);
+        }
+    }
+    PQclear(res);
+    return resp;
 }
 
 // ─── Event ingestion ──────────────────────────────────────────────────────────
@@ -338,17 +496,22 @@ void DbClient::insertEvent(const std::string& session_uuid,
                              const std::string& protocol,
                              const std::string& event_type,
                              const std::string& occurred_at,
-                             const std::string& raw_json) {
+                             const std::string& raw_json,
+                             const std::string& ts_host_utc,
+                             const std::string& participant_id,
+                             const std::string& condition) {
     std::lock_guard<std::mutex> lock(m_mutex);
     const char* params[] = {
         session_uuid.c_str(), node_id.c_str(), protocol.c_str(),
-        event_type.c_str(), occurred_at.c_str(), raw_json.c_str()
+        event_type.c_str(), occurred_at.c_str(), raw_json.c_str(),
+        ts_host_utc.c_str(), participant_id.c_str(), condition.c_str()
     };
     auto* res = execParams(
-        "INSERT INTO events(session_id,node_id,protocol,event_type,occurred_at,raw) "
-        "VALUES($1::uuid,$2,$3,$4,COALESCE(NULLIF($5,'')::timestamptz, NOW()),$6::jsonb) "
+        "INSERT INTO events(session_id,node_id,protocol,event_type,occurred_at,raw,ts_host_utc,participant_id,condition) "
+        "VALUES($1::uuid,$2,$3,$4,COALESCE(NULLIF($5,'')::timestamptz, NOW()),$6::jsonb,"
+        "COALESCE(NULLIF($7,'')::timestamptz, NOW()),$8,$9) "
         "ON CONFLICT DO NOTHING",
-        6, params);
+        9, params);
     PQclear(res);
 
     // Increment event_count on session

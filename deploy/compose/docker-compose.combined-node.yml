@@ -1,0 +1,114 @@
+# Standalone Combined-Host Node Compose (Web on 80/443 + Hardened OpenSSH on 22)
+# Reports telemetry to a remote Orchestrator over HTTPS/mTLS.
+#
+# Usage:
+#   cp deploy/compose/combined-host.env.example .env.node
+#   sudo bash scripts/ssh_egress_firewall.sh apply
+#   docker compose --env-file .env.node -f deploy/compose/docker-compose.combined-node.yml up -d --build
+
+services:
+  web-honeybot:
+    build:
+      context: ../../honeybot/web
+      dockerfile: Dockerfile
+    image: ${HONEYBOT_IMAGE:-heillmpot/honeybot:latest}
+    container_name: heillmpot_web_node
+    restart: unless-stopped
+    environment:
+      HONEYPOT_LOG_FILE: /app/logs/honeypot.jsonl
+      SITES_DIR: /app/generated_sites
+      HTTP_LISTEN_ADDR: 0.0.0.0
+      HTTP_PORT: 8081
+      HTTPS_PORT: 8443
+      HTTP_ENABLE_HTTPS: "true"
+      SSH_ENABLED: "false"
+      ORCHESTRATOR_ENABLED: "true"
+      ORCHESTRATOR_URL: ${ORCHESTRATOR_URL}
+      NODE_ID: ${NODE_ID}
+      JWT_TOKEN: ${JWT_TOKEN}
+      CLIENT_CERT: /app/certs/client.crt
+      CLIENT_KEY: /app/certs/client.key
+      CA_CERT: /app/certs/ca.crt
+    volumes:
+      - ../../honeybot/web/config/honeypot.json:/app/config/honeypot.json:ro
+      - ../../generated_sites:/app/generated_sites:ro
+      - ../../certs:/app/certs:ro
+      - node_logs:/app/logs
+    ports:
+      - "${HONEYPOT_HTTP_PORT:-80}:8081"
+      - "${HONEYPOT_HTTPS_PORT:-443}:8443"
+    networks:
+      - shipper_egress
+
+  ssh-log-shipper:
+    build:
+      context: ../..
+      dockerfile: honeybot/ssh/Dockerfile.shipper
+    image: ${SSH_SHIPPER_IMAGE:-heillmpot/ssh-log-shipper:latest}
+    container_name: heillmpot_ssh_shipper
+    restart: unless-stopped
+    environment:
+      SYSLOG_SOCKET_PATH: /run/systemd/journal/dev-log
+      ORCHESTRATOR_ENABLED: "true"
+      ORCHESTRATOR_URL: ${ORCHESTRATOR_URL}
+      NODE_ID: ${NODE_ID}
+      DEPLOYMENT_ID: ${DEPLOYMENT_ID:-campus-portal-01}
+      JWT_TOKEN: ${JWT_TOKEN}
+      CLIENT_CERT: /app/certs/client.crt
+      CLIENT_KEY: /app/certs/client.key
+      CA_CERT: /app/certs/ca.crt
+      SSH_JSONL_LOG_FILE: /app/logs/ssh_honeypot.jsonl
+    volumes:
+      - ssh_telemetry_sock:/run/systemd/journal
+      - node_logs:/app/logs
+      - ../../certs:/app/certs:ro
+    networks:
+      - shipper_egress
+
+  ssh-honeybot:
+    build:
+      context: ../..
+      dockerfile: honeybot/ssh/Dockerfile
+      args:
+        SSH_BUNDLE_PATH: ${SSH_BUNDLE_PATH:-artifacts/campus-portal-01/ssh}
+    image: ${SSH_HONEYBOT_IMAGE:-heillmpot/ssh-honeybot:latest}
+    container_name: heillmpot_ssh_node
+    hostname: ${SSH_HOSTNAME:-portal-web01}
+    restart: unless-stopped
+    depends_on:
+      - ssh-log-shipper
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - SYS_CHROOT
+      - NET_BIND_SERVICE
+      - DAC_OVERRIDE
+      - KILL
+      - AUDIT_WRITE
+    pids_limit: 256
+    mem_limit: 512m
+    volumes:
+      - ssh_telemetry_sock:/run/systemd/journal
+    ports:
+      - "${SSH_HOST_PORT:-22}:22"
+    networks:
+      - ssh_ingress
+
+volumes:
+  node_logs:
+  ssh_telemetry_sock:
+
+networks:
+  shipper_egress:
+    driver: bridge
+  ssh_ingress:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+      com.docker.network.bridge.enable_icc: "false"
+    ipam:
+      config:
+        - subnet: ${SSH_INGRESS_SUBNET:-172.30.240.0/24}

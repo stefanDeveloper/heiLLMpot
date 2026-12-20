@@ -50,26 +50,26 @@ resource "aws_security_group_rule" "https_ingress" {
   description       = "HTTPS honeypot traffic"
 }
 
-# Ingress: SSH honeypot (2222) — only when enabled
+# Ingress: SSH honeypot — only when enabled
 resource "aws_security_group_rule" "ssh_honeypot_ingress" {
   count = var.ssh_honeypot_enabled ? 1 : 0
 
   security_group_id = aws_security_group.honeybot.id
   type              = "ingress"
   protocol          = "tcp"
-  from_port         = 2222
-  to_port           = 2222
+  from_port         = var.ssh_honeypot_port
+  to_port           = var.ssh_honeypot_port
   cidr_blocks       = ["0.0.0.0/0"]
   description       = "SSH honeypot traffic"
 }
 
-# Ingress: Admin SSH (22) — restricted to admin CIDR
+# Ingress: Admin SSH — restricted to admin CIDR
 resource "aws_security_group_rule" "admin_ssh_ingress" {
   security_group_id = aws_security_group.honeybot.id
   type              = "ingress"
   protocol          = "tcp"
-  from_port         = 22
-  to_port           = 22
+  from_port         = var.admin_ssh_port
+  to_port           = var.admin_ssh_port
   cidr_blocks       = [var.admin_cidr]
   description       = "Admin SSH access"
 }
@@ -99,8 +99,12 @@ data "cloudinit_config" "honeybot" {
       region           = var.region
       orchestrator_url = var.orchestrator_url
       api_key          = var.orchestrator_api_key
-      honeybot_image   = var.honeybot_image
-      ssh_enabled      = var.ssh_honeypot_enabled ? "true" : "false"
+      honeybot_image     = var.honeybot_image
+      ssh_enabled        = var.ssh_honeypot_enabled ? "true" : "false"
+      ssh_honeybot_image = var.ssh_honeybot_image
+      ssh_shipper_image  = var.ssh_shipper_image
+      ssh_honeypot_port  = var.ssh_honeypot_port
+      admin_ssh_port     = var.admin_ssh_port
       ssl_ca_cert      = var.ssl_ca_cert
       ssl_client_crt   = var.ssl_client_crt
       ssl_client_key   = var.ssl_client_key

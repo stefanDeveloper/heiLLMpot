@@ -218,7 +218,7 @@ class Tui:
 
 
     def load_contexts(self) -> list[str]:
-        contexts_dir = Path(__file__).resolve().parents[1] / "contexts"
+        contexts_dir = Path(__file__).resolve().parents[2] / "contexts"
         contexts = sorted(path.stem for path in contexts_dir.glob("*.json"))
         aliases = ["ai-company", "llm-provider", "model-provider"]
         return sorted(set(contexts + aliases))

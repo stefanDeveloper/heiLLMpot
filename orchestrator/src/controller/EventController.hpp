@@ -66,15 +66,24 @@ public:
         for (auto& ev : *body->events) {
             if (!ev) continue;
             std::string proto      = normalizeProtocol(ev->protocol ? ev->protocol->c_str() : "");
-            std::string etype      = normalizeEventType(ev->event_type ? ev->event_type->c_str() : "");
-            std::string sessionRef = firstNonEmpty({
+            std::string svcType    = normalizeServiceType(
+                ev->service_type ? ev->service_type->c_str() : "", proto);
+            std::string deployId      = ev->deployment_id ? ev->deployment_id->c_str() : "";
+            std::string participantId = ev->participant_id ? ev->participant_id->c_str() : "";
+            std::string conditionVal  = ev->condition ? ev->condition->c_str() : "";
+            std::string tsHostUtc     = ev->ts_host_utc ? ev->ts_host_utc->c_str() : "";
+            std::string etype         = normalizeEventType(ev->event_type ? ev->event_type->c_str() : "");
+            std::string sessionRef    = firstNonEmpty({
                 ev->session_ref ? ev->session_ref->c_str() : "",
                 ev->session_id ? ev->session_id->c_str() : "",
                 ev->connection_id ? ev->connection_id->c_str() : ""
             });
-            std::string clientIp   = ev->client_ip   ? ev->client_ip->c_str()   : "";
-            int         port       = ev->client_port ? *ev->client_port         : 0;
-            std::string ts         = ev->timestamp   ? ev->timestamp->c_str()   : "";
+            std::string clientIp      = firstNonEmpty({
+                ev->client_ip ? ev->client_ip->c_str() : "",
+                ev->source_ip ? ev->source_ip->c_str() : ""
+            });
+            int         port          = ev->client_port ? *ev->client_port         : 0;
+            std::string ts            = ev->timestamp   ? ev->timestamp->c_str()   : "";
 
             if (sessionRef.empty()) {
                 ++skipped;
@@ -83,7 +92,8 @@ public:
 
             auto geo  = db->geoLookup(clientIp);
             auto uuid = db->upsertSession(nid, proto, sessionRef,
-                                           clientIp, port, ts, geo);
+                                           clientIp, port, ts, geo, svcType, deployId,
+                                           participantId, conditionVal);
             if (uuid.empty()) {
                 ++skipped;
                 continue;
@@ -91,11 +101,13 @@ public:
 
             std::string rawJson = ev->raw_json ? ev->raw_json->c_str() : "{}";
 
-            if (etype == "credential" || etype == "login") {
-                db->insertEvent(uuid, nid, proto, etype, ts, rawJson);
+            if (etype == "credential" || etype == "login" || etype == "ssh_auth") {
+                db->insertEvent(uuid, nid, proto, etype, ts, rawJson, tsHostUtc, participantId, conditionVal);
                 std::string user = ev->username ? ev->username->c_str() : "";
                 std::string pass = ev->password ? ev->password->c_str() : "";
-                bool success = (rawJson.find("\"valid_credentials") != std::string::npos);
+                bool success = ev->success
+                    ? static_cast<bool>(*ev->success)
+                    : (rawJson.find("\"valid_credentials") != std::string::npos);
                 db->insertCredential(uuid, nid, proto, user, pass, ts, success);
             } else if (etype == "request" && proto == "http") {
                 ScanEventData s_data;
@@ -111,7 +123,11 @@ public:
                 s_data.user_agent = ev->user_agent ? ev->user_agent->c_str() : "";
                 m_eventQueue->enqueue(s_data);
             } else {
-                db->insertEvent(uuid, nid, proto, etype, ts, rawJson);
+                db->insertEvent(uuid, nid, proto, etype, ts, rawJson, tsHostUtc, participantId, conditionVal);
+                if (etype == "ssh_session_end" || etype == "disconnect") {
+                    double dur = ev->duration_sec ? static_cast<double>(*ev->duration_sec) : 0.0;
+                    db->closeSession(uuid, ts, dur);
+                }
             }
             ++ingested;
         }
@@ -151,6 +167,56 @@ public:
         return createDtoResponse(Status::CODE_200, list);
     }
 
+    // ── GET /api/v1/events ───────────────────────────────────────────────────
+
+    ENDPOINT_INFO(listEvents) {
+        info->summary     = "Query stored raw events across Web and SSH services";
+        info->description = "Filter events by `protocol` (http|ssh), `deployment_id`, or `client_ip`.";
+        info->tags.push_back("Events");
+        info->queryParams.add<String>("protocol").description      = "Filter by protocol: http | ssh (optional)";
+        info->queryParams.add<String>("deployment_id").description = "Filter by shared deployment_id (optional)";
+        info->queryParams.add<String>("client_ip").description     = "Filter by attacker source IP (optional)";
+        info->queryParams.add<UInt32>("limit").description         = "Max rows (default 100, max 500)";
+        info->addResponse<List<Object<StoredEventDto>>>(Status::CODE_200, "application/json");
+    }
+    ENDPOINT("GET", "/api/v1/events", listEvents,
+             QUERY(String, protocol,      "protocol",      ""),
+             QUERY(String, deployment_id, "deployment_id", ""),
+             QUERY(String, client_ip,     "client_ip",     ""),
+             QUERY(UInt32, limit,         "limit",         100)) {
+        OATPP_COMPONENT(std::shared_ptr<DbClient>, db);
+        std::string proto = protocol ? lower(protocol->c_str()) : "";
+        std::string dep   = deployment_id ? deployment_id->c_str() : "";
+        std::string ip    = client_ip ? client_ip->c_str() : "";
+        int lim           = limit ? static_cast<int>(*limit) : 100;
+        auto rows = db->listEvents(proto, dep, ip, lim);
+        auto list = oatpp::List<oatpp::Object<StoredEventDto>>::createShared();
+        for (auto& r : rows) list->push_back(r);
+        return createDtoResponse(Status::CODE_200, list);
+    }
+
+    // ── GET /api/v1/correlation ──────────────────────────────────────────────
+
+    ENDPOINT_INFO(correlateSessions) {
+        info->summary     = "Correlate Web reconnaissance with SSH pivots";
+        info->description = "Groups Web and SSH sessions by `client_ip` and/or `deployment_id`.";
+        info->tags.push_back("Sessions");
+        info->queryParams.add<String>("client_ip").description     = "Attacker IP address (optional)";
+        info->queryParams.add<String>("deployment_id").description = "Deployment ID (optional)";
+        info->queryParams.add<UInt32>("limit").description         = "Max sessions (default 50)";
+        info->addResponse<Object<CorrelationResponseDto>>(Status::CODE_200, "application/json");
+    }
+    ENDPOINT("GET", "/api/v1/correlation", correlateSessions,
+             QUERY(String, client_ip,     "client_ip",     ""),
+             QUERY(String, deployment_id, "deployment_id", ""),
+             QUERY(UInt32, limit,         "limit",         50)) {
+        OATPP_COMPONENT(std::shared_ptr<DbClient>, db);
+        std::string ip  = client_ip ? client_ip->c_str() : "";
+        std::string dep = deployment_id ? deployment_id->c_str() : "";
+        int lim         = limit ? static_cast<int>(*limit) : 50;
+        return createDtoResponse(Status::CODE_200, db->correlateSessions(ip, dep, lim));
+    }
+
 private:
     static std::string lower(std::string value) {
         std::transform(value.begin(), value.end(), value.begin(),
@@ -161,6 +227,16 @@ private:
     static std::string normalizeProtocol(const std::string& value) {
         auto protocol = lower(value);
         if (protocol == "http" || protocol == "ssh") return protocol;
+        if (protocol == "web") return "http";
+        return "unknown";
+    }
+
+    static std::string normalizeServiceType(const std::string& value,
+                                            const std::string& proto) {
+        auto svc = lower(value);
+        if (svc == "web" || svc == "ssh") return svc;
+        if (proto == "ssh") return "ssh";
+        if (proto == "http") return "web";
         return "unknown";
     }
 
