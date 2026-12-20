@@ -1,0 +1,68 @@
+# Multi-target lab inventory template for differential SSH honeypot evaluation.
+# Copy to `eval/targets.yaml` and fill in your lab host IPs/ports/credentials.
+#
+# Run multi-target evaluation:
+#   .venv/bin/python eval/run_eval.py --targets eval/targets.yaml --lab-network --out-dir eval/results/lab
+#
+# Notes:
+# - Exactly one target should be set as `baseline` (typically `real_reference`).
+# - All protocol diffs, fuzz parity rates, and Mann-Whitney U latency comparisons
+#   are computed relative to the baseline target.
+# - Do not commit real lab credentials into git.
+
+baseline: real_reference
+
+targets:
+  - name: real_reference
+    category: real
+    role: baseline
+    host: 10.99.0.10
+    port: 22
+    username: analyst
+    password: "CHANGE_ME"
+    # private_key_path: ~/.ssh/id_ed25519
+    expected_os: Ubuntu
+    honeyfile_paths: []
+
+  - name: heillmpot
+    category: llm_vm_aged
+    role: subject
+    host: 10.99.0.20
+    port: 22
+    username: mweber
+    password: "CHANGE_ME"
+    # private_key_path: ~/.ssh/id_ed25519
+    expected_os: Ubuntu
+    honeyfile_paths:
+      - /home/mweber/.ssh/config
+
+  - name: heillmpot_raw
+    category: llm_vm_raw
+    role: subject
+    host: 10.99.0.21
+    port: 22
+    username: mweber
+    password: "CHANGE_ME"
+    expected_os: Ubuntu
+    honeyfile_paths:
+      - /home/mweber/.ssh/config
+
+  - name: beelzebub
+    category: llm_proxy
+    role: subject
+    host: 10.99.0.30
+    port: 22
+    username: root
+    password: "CHANGE_ME"
+    expected_os: Ubuntu
+    honeyfile_paths: []
+
+  - name: cowrie
+    category: traditional_emulator
+    role: subject
+    host: 10.99.0.40
+    port: 22
+    username: root
+    password: "CHANGE_ME"
+    expected_os: Debian
+    honeyfile_paths: []
