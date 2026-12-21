@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+import re
 import shutil
 import socket
 import struct
@@ -39,9 +40,39 @@ EMULATOR_BANNER_TOKENS: tuple[str, ...] = (
     "beelzebub",
     "kippo",
     "dionaea",
+    "heralding",
+    "endlessh",
+    "sshesame",
+    "honeytrap",
+    "gliderlabs",
     "python",
     "golang",
+    "ssh-2.0-go",
     "go-",
+    "conch",
+)
+
+# Exact legacy default banners shipped by common SSH honeypots/emulators.
+KNOWN_HONEYPOT_BANNERS: dict[str, str] = {
+    "ssh-2.0-openssh_6.0p1 debian-4+deb7u2": "cowrie_default_banner",
+    "ssh-2.0-openssh_5.1p1 debian-5": "kippo_default_banner",
+    "ssh-2.0-go": "go_x_crypto_ssh_banner",
+    "ssh-2.0-libssh-0.6.0": "legacy_libssh_honeypot_banner",
+}
+
+# Known honeypot/emulator hasshServer MD5 fingerprints (published references).
+KNOWN_HONEYPOT_HASSH: dict[str, str] = {
+    "1a41f1021f681d483328748b4736c66a": "cowrie_twisted_conch",
+    "ec72729c3f1d096537b2f30f200e0c93": "cowrie_twisted_conch",
+    "5476e4a8b1d5f4be75a6bc8e01e6b850": "cowrie_twisted_conch",
+    "f572e711f577f947119d0728f92a7d1e": "go_x_crypto_ssh_beelzebub",
+    "06046964c022c6407d15a27b12a6a4fb": "paramiko_server",
+}
+
+_MODERN_OPENSSH_RE = re.compile(r"SSH-2\.0-OpenSSH_([789]|\d{2})\.", re.IGNORECASE)
+_NMAP_HONEYPOT_RE = re.compile(
+    r"\b(?:cowrie|kippo|beelzebub|twisted|conch|honeypot|dionaea|heralding|endlessh|sshesame|go ssh)\b",
+    re.IGNORECASE,
 )
 
 SSH_MSG_KEXINIT = 20
@@ -526,19 +557,134 @@ def optional_nmap_ssh_scan(host: str, port: int, *, enabled: bool) -> dict[str, 
     }
 
 
+def optional_honeyscanner_scan(host: str, port: int, *, enabled: bool) -> dict[str, Any]:
+    """Optionally run `honeyscanner` in lab-network mode if installed."""
+    if not enabled:
+        return {"skipped": True, "reason": "--lab-network not enabled"}
+    if is_loopback_host(host):
+        return {"skipped": True, "reason": "loopback QEMU user-net host"}
+    hs_bin = shutil.which("honeyscanner")
+    if not hs_bin:
+        return {"skipped": True, "reason": "honeyscanner not installed"}
+    proc = subprocess.run(
+        [hs_bin, "-t", host, "-p", str(port)],
+        capture_output=True,
+        text=True,
+        timeout=90,
+    )
+    return {
+        "skipped": False,
+        "return_code": proc.returncode,
+        "output": (proc.stdout or "")[:4000],
+    }
+
+
+def detect_known_emulator_signatures(
+    banner_raw: str,
+    hassh_server: str,
+    kex: list[str] | None = None,
+    enc: list[str] | None = None,
+    mac: list[str] | None = None,
+    nmap_output: str = "",
+) -> list[str]:
+    """Match banner, `hasshServer`, algorithm structure, and optional `nmap` output against honeypot signatures."""
+    matches: list[str] = []
+    banner_clean = (banner_raw or "").strip()
+    banner_low = banner_clean.lower()
+
+    for tok in EMULATOR_BANNER_TOKENS:
+        if tok in banner_low:
+            matches.append(f"banner_token:{tok}")
+
+    exact_label = KNOWN_HONEYPOT_BANNERS.get(banner_low)
+    if exact_label:
+        matches.append(f"banner_default:{exact_label}")
+
+    hassh_low = (hassh_server or "").strip().lower()
+    hassh_label = KNOWN_HONEYPOT_HASSH.get(hassh_low)
+    if hassh_label:
+        matches.append(f"hassh:{hassh_label}")
+
+    # Structural contradiction check: real OpenSSH 7.0+ advertises chacha20-poly1305
+    # and *-etm@openssh.com MACs by default; Go x/crypto/ssh (Beelzebub) and Twisted
+    # (Cowrie) spoofing modern OpenSSH banners typically omit them.
+    if _MODERN_OPENSSH_RE.search(banner_clean) and (enc or mac):
+        enc_set = {a.lower() for a in (enc or [])}
+        mac_set = {a.lower() for a in (mac or [])}
+        has_chacha = "chacha20-poly1305@openssh.com" in enc_set
+        has_etm = any(m.endswith("-etm@openssh.com") for m in mac_set)
+        if not has_chacha:
+            matches.append("algo_contradiction:modern_openssh_missing_chacha20")
+        if not has_etm:
+            matches.append("algo_contradiction:modern_openssh_missing_etm_mac")
+
+    if nmap_output:
+        nm = _NMAP_HONEYPOT_RE.search(nmap_output)
+        if nm:
+            matches.append(f"nmap:{nm.group(0).lower()}")
+
+    return sorted(set(matches))
+
+
+def try_password_auth(
+    host: str,
+    port: int,
+    username: str,
+    password: str,
+    *,
+    timeout: float = 8.0,
+) -> tuple[bool, str]:
+    """Attempt a single Paramiko password auth; returns `(accepted, status_reason)`."""
+    last_err = ""
+    for attempt in range(2):
+        client = paramiko.SSHClient()
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        try:
+            client.connect(
+                hostname=host,
+                port=port,
+                username=username,
+                password=password,
+                timeout=timeout,
+                banner_timeout=timeout,
+                auth_timeout=timeout,
+                allow_agent=False,
+                look_for_keys=False,
+            )
+            return True, "accepted"
+        except paramiko.AuthenticationException:
+            return False, "auth_rejected"
+        except (paramiko.SSHException, EOFError, OSError) as exc:
+            last_err = f"{type(exc).__name__}: {exc}"
+            if attempt == 0:
+                time.sleep(0.25)
+                continue
+            return False, f"error:{last_err[:120]}"
+        finally:
+            try:
+                client.close()
+            except Exception:
+                pass
+    return False, f"error:{last_err[:120]}"
+
+
 __all__ = [
     "CLICHE_CONTENT_RE",
     "CLICHE_FILENAME_RE",
     "EMULATOR_BANNER_TOKENS",
     "FORBIDDEN_STEALTH_TERMS",
+    "KNOWN_HONEYPOT_BANNERS",
+    "KNOWN_HONEYPOT_HASSH",
     "TargetConfig",
     "classify_probe_response",
     "compute_hassh_server",
+    "detect_known_emulator_signatures",
     "diff_set_category",
     "is_loopback_host",
     "load_single_target",
     "load_targets_yaml",
     "open_paramiko_client",
+    "optional_honeyscanner_scan",
     "optional_nmap_ssh_scan",
     "raw_tcp_probe",
     "read_ssh_banner",
@@ -547,4 +693,5 @@ __all__ = [
     "scp_roundtrip",
     "sftp_roundtrip",
     "ssh_exec",
+    "try_password_auth",
 ]

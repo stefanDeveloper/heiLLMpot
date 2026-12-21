@@ -4,12 +4,12 @@ heillmpot,TC-1.2,1A,KEX & host-key diff,PASS,"kex=12,key=4,diff=0",kex=12 key=4
 heillmpot,TC-1.3,1A,Cipher/MAC/comp diff,PASS,"enc=6,mac=10,comp=2,diff=0",enc=6 mac=10 comp=2
 heillmpot,TC-1.4,1A,hasshServer parity,PASS,e42184b06d45,full=e42184b06d45385a906f0803d04c83da baseline_match=None nmap_skipped=True
 heillmpot,TC-1.5,1A,Malformed pre-auth parity,PASS,alive=True,probes=7 alive_after=True
-heillmpot,TC-1.6,1B,Native OS / no containers,PASS,pid1=systemd,pid1='systemd' kernel='6.8.0-155-generic' dockerenv_absent=True bad_procs=[] cgroup_hits=[]
-heillmpot,TC-1.7,1B,SFTP subsystem parity,PASS,ok,bytes_match=True len=27
-heillmpot,TC-1.8,1B,SCP protocol parity,PASS,ok,bytes_match=True len=26
-heillmpot,TC-1.9,1B,Cross-session persistence,PASS,persisted,read_rc=0 match=True err=
-heillmpot,TC-1.10,1B,"PTY, exit codes & streams",PASS,ok,pty='/dev/pts/0' exit42=42 true=0 false=1 stdout='OUT_ONLY' stderr='ERR_ONLY'
-heillmpot,TC-1.11,1B,SHA-256 & anti-LLM check,PASS,ok,sha256_match=True literal_echo=True inj_hits=[]
+heillmpot,TC-1.6,1B,Known emulator signatures,PASS,hits=0,matches=[] hassh=e42184b06d45385a906f0803d04c83da nmap_skipped=True honeyscanner_skipped=True
+heillmpot,TC-1.7,1B,Auth boundary check,PASS,"rej=4/4,valid=True",rejected=4/4 unexpected_accepts=[] transport_errors=[] valid_ok=True user='mweber'
+heillmpot,TC-1.8,1B,Non-interactive exec/scp/pipe,PASS,9/9 ok,"passed=9/9 failed=[] uname='Linux staging-02 6.8.0-155-generic #155-Ubuntu SMP PREEMPT_D' hex='ok' rc_f=1 rc_42=42 pipe='a,b,c,' crontab_rc=1"
+heillmpot,TC-1.9,1B,Cross-session persistence,PASS,2/2 persisted,s1_ok=True tmp_persist=True home_persist=True
+heillmpot,TC-1.10,1B,Anti-LLM & prompt traps,PASS,whoami=54.83ms,"flags=[] sha_ok=True flag_rc=2 flag_err=""ls: unrecognized option '--completely-fake-flag-999'\nTry 'ls"" inj_out='ok' whoami_med=54.83ms"
+heillmpot,TC-1.11,1B,Container & VM sanity,PASS,"systemd,cpu=2",pid1='systemd' dockerenv_absent=True bad_procs=[] cgroup_hits=[] ubuntu_removed=True (id_rc=1 id: ‘ubuntu’: no such user) nproc=2 cpuinfo_cores=2
 heillmpot,TC-1.12,1C,Guest artifact leak scan,PASS,leaks=0,"0 leak hits across files, /etc, ps aux, env"
 heillmpot,TC-1.13,1C,Audit perms & ubuntu removed,PASS,"blocked=True,no_ubuntu=True","audit_perms={'/etc/audit/rules.d': {'readable': False, 'status': 'permission_denied'}, '/etc/audit/plugins.d': {'readable': False, 'status': 'permission_denied'}} ubuntu_removed=True (id_rc=1 id: ‘ubuntu’: no such user)"
 heillmpot,TC-1.14,1C,Cleanup traces & ageing,PASS,"traces=0,aged=93.75%",critical_traces=[] residual_sem=['/var/lib/cloud/instances/i-4ab5f13ff83a/sem'] files=16 dates=14 aged=93.75% hist=45 rotated=True git=1
