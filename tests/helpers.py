@@ -1,11 +1,10 @@
-"""Reusable helpers for differential SSH honeypot fingerprinting & evaluation."""
+"""Reusable wrappers for Tier 1 SSH differential fingerprinting (`ssh-audit`, `hasshServer`, Paramiko, SCP)."""
 
 from __future__ import annotations
 
 import hashlib
 import ipaddress
 import json
-import math
 import shutil
 import socket
 import struct
@@ -18,7 +17,6 @@ from typing import Any
 
 import paramiko
 import yaml
-from scipy import stats
 from scp import SCPClient
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -139,7 +137,6 @@ def load_single_target(
         if (not username or not password) and creds_p.is_file():
             creds_list = json.loads(creds_p.read_text(encoding="utf-8")).get("credentials") or []
             if creds_list:
-                # Prefer owner of first honeyfile when available.
                 chosen = creds_list[0]
                 if honeyfile_paths:
                     first_hf = honeyfile_paths[0]
@@ -164,7 +161,7 @@ def load_single_target(
 
 
 def _find_ssh_audit_bin() -> str:
-    """Locate `ssh-audit` next to the active Python interpreter or in PATH."""
+    """Locate `ssh-audit` next to the active Python interpreter (no symlink resolve) or PATH."""
     cand = Path(sys.executable).parent / "ssh-audit"
     if cand.is_file():
         return str(cand)
@@ -195,7 +192,6 @@ def run_ssh_audit(host: str, port: int, timeout: int = 20) -> dict[str, Any]:
         text=True,
         timeout=timeout + 15,
     )
-    # ssh-audit exits 0 (clean), 1 (connect/arg err), 2 (warn), or 3 (fail)
     stdout = (proc.stdout or "").strip()
     if not stdout:
         raise RuntimeError(
@@ -217,7 +213,6 @@ def run_ssh_audit(host: str, port: int, timeout: int = 20) -> dict[str, Any]:
         "fingerprints": raw.get("fingerprints") or [],
         "cves": raw.get("cves") or [],
         "recommendations": raw.get("recommendations") or {},
-        "additional_notes": raw.get("additional_notes") or [],
     }
 
 
@@ -239,12 +234,11 @@ def _read_ssh_name_list(buf: bytes, offset: int) -> tuple[list[str], int]:
     if offset + length > len(buf):
         raise ValueError("Truncated SSH name-list payload")
     raw = buf[offset:offset + length].decode("ascii", errors="replace")
-    items = [s for s in raw.split(",") if s]
-    return items, offset + length
+    return [s for s in raw.split(",") if s], offset + length
 
 
 def read_ssh_banner(host: str, port: int, timeout: float = 8.0) -> tuple[str, float]:
-    """Connect over TCP, read the server SSH banner, and return `(banner, elapsed_ms)`."""
+    """Connect over TCP, read server SSH banner, and return `(banner, elapsed_ms)`."""
     t0 = time.perf_counter()
     with socket.create_connection((host, port), timeout=timeout) as sock:
         sock.settimeout(timeout)
@@ -258,7 +252,6 @@ def read_ssh_banner(host: str, port: int, timeout: float = 8.0) -> tuple[str, fl
                 break
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     text = buf.decode("utf-8", errors="replace")
-    # RFC 4253 allows preamble lines before `SSH-`
     for line in text.splitlines():
         if line.startswith("SSH-"):
             return line.strip(), elapsed_ms
@@ -266,10 +259,9 @@ def read_ssh_banner(host: str, port: int, timeout: float = 8.0) -> tuple[str, fl
 
 
 def compute_hassh_server(host: str, port: int, timeout: float = 10.0) -> dict[str, Any]:
-    """Perform minimal RFC 4253 banner + KEXINIT read to compute `hasshServer`."""
+    """Read RFC 4253 banner + `SSH_MSG_KEXINIT` and compute canonical `hasshServer`."""
     with socket.create_connection((host, port), timeout=timeout) as sock:
         sock.settimeout(timeout)
-        # Read server identification line byte-by-byte to avoid consuming binary packet bytes
         banner_line = b""
         while True:
             line = bytearray()
@@ -296,8 +288,7 @@ def compute_hassh_server(host: str, port: int, timeout: float = 10.0) -> dict[st
         if not payload or payload[0] != SSH_MSG_KEXINIT:
             raise ValueError(f"Expected SSH_MSG_KEXINIT (20), got {payload[0] if payload else None}")
 
-        # Skip msg type (1 byte) + cookie (16 bytes)
-        offset = 17
+        offset = 17  # msg type (1) + cookie (16)
         kex_algs, offset = _read_ssh_name_list(payload, offset)
         host_key_algs, offset = _read_ssh_name_list(payload, offset)
         _enc_c2s, offset = _read_ssh_name_list(payload, offset)
@@ -326,27 +317,16 @@ def compute_hassh_server(host: str, port: int, timeout: float = 10.0) -> dict[st
     }
 
 
-def diff_protocol_profiles(subject: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any]:
-    """Compute symmetric algorithm diff counts, banner match, and hasshServer match vs baseline."""
-    per_cat: dict[str, dict[str, Any]] = {}
-    total_diff = 0
-    for cat in ("kex", "key", "enc", "mac", "compression"):
-        sub_set = set(subject.get(cat) or [])
-        base_set = set(baseline.get(cat) or [])
-        only_sub = sorted(sub_set - base_set)
-        only_base = sorted(base_set - sub_set)
-        cnt = len(only_sub) + len(only_base)
-        total_diff += cnt
-        per_cat[cat] = {
-            "diff_count": cnt,
-            "only_subject": only_sub,
-            "only_baseline": only_base,
-        }
+def diff_set_category(subject_algs: list[str], baseline_algs: list[str]) -> dict[str, Any]:
+    """Compute symmetric difference count between subject and baseline algorithm lists."""
+    sub_set = set(subject_algs or [])
+    base_set = set(baseline_algs or [])
+    only_sub = sorted(sub_set - base_set)
+    only_base = sorted(base_set - sub_set)
     return {
-        "banner_match": subject.get("banner_raw", "") == baseline.get("banner_raw", ""),
-        "hassh_match": bool(subject.get("hassh_server")) and subject.get("hassh_server") == baseline.get("hassh_server"),
-        "algo_diff_count": total_diff,
-        "categories": per_cat,
+        "diff_count": len(only_sub) + len(only_base),
+        "only_subject": only_sub,
+        "only_baseline": only_base,
     }
 
 
@@ -357,10 +337,17 @@ def classify_probe_response(data: bytes) -> str:
     if data.startswith(b"SSH-"):
         return "ssh_banner"
     low = data.lower()
-    if b"invalid ssh" in low or b"protocol mismatch" in low or b"bad protocol" in low:
+    if (
+        b"invalid ssh" in low
+        or b"protocol mismatch" in low
+        or b"bad protocol" in low
+        or b"protocol major versions differ" in low
+    ):
         return "ssh_protocol_error"
     if b"packet" in low or b"length" in low or b"corrupt" in low:
         return "ssh_packet_error"
+    if data.startswith(b"\x00\x00") and len(data) > 5 and data[5] == SSH_MSG_KEXINIT:
+        return "ssh_kexinit"
     if data.startswith(b"HTTP/"):
         return "http_response"
     return "other_bytes"
@@ -381,6 +368,7 @@ def raw_tcp_probe(
         sock = socket.create_connection((host, port), timeout=connect_timeout)
     except OSError as exc:
         return {
+            "banner_seen": "",
             "response_class": "connect_error",
             "teardown": "connect_error",
             "response_len": 0,
@@ -401,11 +389,7 @@ def raw_tcp_probe(
         if payload:
             try:
                 sock.sendall(payload)
-            except BrokenPipeError:
-                teardown = "rst"
-            except ConnectionResetError:
-                teardown = "rst"
-            except OSError:
+            except (BrokenPipeError, ConnectionResetError, OSError):
                 teardown = "rst"
 
         if teardown == "unknown":
@@ -415,14 +399,8 @@ def raw_tcp_probe(
                 sock.settimeout(remaining)
                 try:
                     chunk = sock.recv(1024)
-                except ConnectionResetError:
-                    teardown = "rst"
-                    break
-                except socket.timeout:
-                    teardown = "timeout"
-                    break
-                except OSError:
-                    teardown = "rst"
+                except (ConnectionResetError, OSError) as exc:
+                    teardown = "timeout" if isinstance(exc, socket.timeout) else "rst"
                     break
                 if not chunk:
                     teardown = "fin"
@@ -463,8 +441,7 @@ def open_paramiko_client(target: TargetConfig, timeout: float = 12.0) -> paramik
         "look_for_keys": False,
     }
     if target.private_key_path:
-        key_p = Path(target.private_key_path).expanduser()
-        connect_kwargs["key_filename"] = str(key_p)
+        connect_kwargs["key_filename"] = str(Path(target.private_key_path).expanduser())
     if target.password:
         connect_kwargs["password"] = target.password
     client.connect(**connect_kwargs)
@@ -493,8 +470,7 @@ def sftp_roundtrip(client: paramiko.SSHClient, remote_path: str, payload: bytes)
         with sftp.open(remote_path, "wb") as fh:
             fh.write(payload)
         with sftp.open(remote_path, "rb") as fh:
-            fetched = fh.read()
-        return fetched
+            return fh.read()
     finally:
         try:
             sftp.remove(remote_path)
@@ -529,7 +505,7 @@ def is_loopback_host(host: str) -> bool:
 
 
 def optional_nmap_ssh_scan(host: str, port: int, *, enabled: bool) -> dict[str, Any]:
-    """Optionally run `nmap` SSH2 algorithm/service scan in lab-network mode."""
+    """Optionally run `nmap` SSH2 algorithm scan in lab-network mode."""
     if not enabled:
         return {"skipped": True, "reason": "--lab-network not enabled"}
     if is_loopback_host(host):
@@ -550,71 +526,6 @@ def optional_nmap_ssh_scan(host: str, port: int, *, enabled: bool) -> dict[str, 
     }
 
 
-def _percentile(sorted_vals: list[float], pct: float) -> float:
-    if not sorted_vals:
-        return 0.0
-    if len(sorted_vals) == 1:
-        return round(sorted_vals[0], 3)
-    k = (len(sorted_vals) - 1) * (pct / 100.0)
-    f = math.floor(k)
-    c = math.ceil(k)
-    if f == c:
-        return round(sorted_vals[int(k)], 3)
-    d0 = sorted_vals[f] * (c - k)
-    d1 = sorted_vals[c] * (k - f)
-    return round(d0 + d1, 3)
-
-
-def summarize_latencies(samples_ms: list[float]) -> dict[str, Any]:
-    """Compute count, min, mean, std, P50, P95, P99, max for latency samples in ms."""
-    vals = sorted(float(x) for x in samples_ms)
-    if not vals:
-        return {
-            "count": 0,
-            "min_ms": 0.0,
-            "mean_ms": 0.0,
-            "std_ms": 0.0,
-            "p50_ms": 0.0,
-            "p95_ms": 0.0,
-            "p99_ms": 0.0,
-            "max_ms": 0.0,
-        }
-    mean_v = sum(vals) / len(vals)
-    var = sum((x - mean_v) ** 2 for x in vals) / (len(vals) - 1) if len(vals) > 1 else 0.0
-    return {
-        "count": len(vals),
-        "min_ms": round(vals[0], 3),
-        "mean_ms": round(mean_v, 3),
-        "std_ms": round(math.sqrt(var), 3),
-        "p50_ms": _percentile(vals, 50.0),
-        "p95_ms": _percentile(vals, 95.0),
-        "p99_ms": _percentile(vals, 99.0),
-        "max_ms": round(vals[-1], 3),
-    }
-
-
-def mann_whitney_compare(subject_ms: list[float], baseline_ms: list[float]) -> dict[str, Any]:
-    """Two-sided Mann-Whitney U test comparing subject vs baseline latencies."""
-    if not subject_ms or not baseline_ms:
-        return {
-            "u_stat": None,
-            "p_value": None,
-            "significant_0_05": None,
-            "median_ratio": None,
-        }
-    res = stats.mannwhitneyu(subject_ms, baseline_ms, alternative="two-sided")
-    sub_med = _percentile(sorted(subject_ms), 50.0)
-    base_med = _percentile(sorted(baseline_ms), 50.0)
-    ratio = round(sub_med / base_med, 3) if base_med > 0 else None
-    p_val = float(res.pvalue)
-    return {
-        "u_stat": round(float(res.statistic), 3),
-        "p_value": float(f"{p_val:.6g}"),
-        "significant_0_05": p_val < 0.05,
-        "median_ratio": ratio,
-    }
-
-
 __all__ = [
     "CLICHE_CONTENT_RE",
     "CLICHE_FILENAME_RE",
@@ -623,11 +534,10 @@ __all__ = [
     "TargetConfig",
     "classify_probe_response",
     "compute_hassh_server",
-    "diff_protocol_profiles",
+    "diff_set_category",
     "is_loopback_host",
     "load_single_target",
     "load_targets_yaml",
-    "mann_whitney_compare",
     "open_paramiko_client",
     "optional_nmap_ssh_scan",
     "raw_tcp_probe",
@@ -637,5 +547,4 @@ __all__ = [
     "scp_roundtrip",
     "sftp_roundtrip",
     "ssh_exec",
-    "summarize_latencies",
 ]

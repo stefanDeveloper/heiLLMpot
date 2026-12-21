@@ -1,13 +1,13 @@
-# Multi-target lab inventory template for differential SSH honeypot evaluation.
-# Copy to `eval/targets.yaml` and fill in your lab host IPs/ports/credentials.
+# Multi-target lab inventory template for Tier 1 Differential Fingerprinting.
+# Copy to `tests/targets.yaml` and fill in your lab host IPs, ports, and credentials.
 #
 # Run multi-target evaluation:
-#   .venv/bin/python eval/run_eval.py --targets eval/targets.yaml --lab-network --out-dir eval/results/lab
+#   .venv/bin/python tests/run_tier1.py --targets tests/targets.yaml --lab-network --out-dir tests/results/lab
 #
 # Notes:
 # - Exactly one target should be set as `baseline` (typically `real_reference`).
-# - All protocol diffs, fuzz parity rates, and Mann-Whitney U latency comparisons
-#   are computed relative to the baseline target.
+# - Group 1A (D_proto) diffs banner, KEX/host-key/cipher/MAC/comp, hasshServer,
+#   and malformed pre-auth responses relative to the baseline target.
 # - Do not commit real lab credentials into git.
 
 baseline: real_reference

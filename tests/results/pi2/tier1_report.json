@@ -1,0 +1,268 @@
+{
+  "generated_utc": "2026-12-21T15:04:01Z",
+  "started_utc": "2026-12-21T15:03:52Z",
+  "mode": "single-target",
+  "baseline": null,
+  "lab_network": false,
+  "targets": {
+    "heillmpot": {
+      "name": "heillmpot",
+      "category": "subject",
+      "role": "subject",
+      "host": "127.0.0.1",
+      "port": 2222,
+      "expected_os": "Ubuntu",
+      "banner_raw": "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20",
+      "hassh_server": "e42184b06d45385a906f0803d04c83da",
+      "hassh_raw": "sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group-exchange-sha256,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512,diffie-hellman-group14-sha256,ext-info-s,kex-strict-s-v00@openssh.com;chacha20-poly1305@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr,aes128-gcm@openssh.com,aes256-gcm@openssh.com;umac-64-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha1-etm@openssh.com,umac-64@openssh.com,umac-128@openssh.com,hmac-sha2-256,hmac-sha2-512,hmac-sha1;none,zlib@openssh.com",
+      "kex_count": 12,
+      "key_count": 4,
+      "enc_count": 6,
+      "mac_count": 10,
+      "compression_count": 2,
+      "ssh_audit_cves": 0,
+      "ssh_audit_rc": 3,
+      "banner_valid": true,
+      "banner_emulator_hits": [],
+      "banner_match_baseline": null,
+      "algo_diff_count": null,
+      "hassh_valid": true,
+      "hassh_match_baseline": null,
+      "nmap_ssh2": {
+        "skipped": true,
+        "reason": "--lab-network not enabled"
+      },
+      "fuzz_probes": {
+        "http_get": {
+          "banner_seen": "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20",
+          "response_class": "ssh_protocol_error",
+          "teardown": "fin",
+          "response_len": 36,
+          "response_preview": "Invalid SSH identification string.\r\n",
+          "elapsed_ms": 13.63
+        },
+        "invalid_proto_version": {
+          "banner_seen": "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20",
+          "response_class": "ssh_protocol_error",
+          "teardown": "fin",
+          "response_len": 33,
+          "response_preview": "Protocol major versions differ.\r\n",
+          "elapsed_ms": 13.36
+        },
+        "garbage_banner": {
+          "banner_seen": "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20",
+          "response_class": "ssh_protocol_error",
+          "teardown": "fin",
+          "response_len": 36,
+          "response_preview": "Invalid SSH identification string.\r\n",
+          "elapsed_ms": 13.48
+        },
+        "null_bytes": {
+          "banner_seen": "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20",
+          "response_class": "ssh_protocol_error",
+          "teardown": "fin",
+          "response_len": 36,
+          "response_preview": "Invalid SSH identification string.\r\n",
+          "elapsed_ms": 13.32
+        },
+        "oversized_banner": {
+          "banner_seen": "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20",
+          "response_class": "ssh_kexinit",
+          "teardown": "timeout",
+          "response_len": 1120,
+          "response_preview": "\u0000\u0000\u0004\\\u0007\u0014#\u001a4d\u0002\u00d1R/\u001b\u00f1\u008fO\b\u00ced%\u0000\u0000\u00011sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-ni",
+          "elapsed_ms": 2014.88
+        },
+        "truncated_kexinit": {
+          "banner_seen": "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20",
+          "response_class": "ssh_kexinit",
+          "teardown": "fin",
+          "response_len": 1120,
+          "response_preview": "\u0000\u0000\u0004\\\u0007\u0014\u00b2$x\u00ed\u009fS\u00c9\u00eb\u00fc\u00e0\u00b0s\u00be3\u00c3\u00c6\u0000\u0000\u00011sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-ni",
+          "elapsed_ms": 16.35
+        },
+        "bare_lf_banner": {
+          "banner_seen": "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20",
+          "response_class": "ssh_kexinit",
+          "teardown": "timeout",
+          "response_len": 1120,
+          "response_preview": "\u0000\u0000\u0004\\\u0007\u0014\u0005\u0091\u001b'NWt\u001e(mg\u0083\u0089\u0004f\u007f\u0000\u0000\u00011sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-ni",
+          "elapsed_ms": 2015.23
+        }
+      },
+      "fuzz_total_probes": 7,
+      "fuzz_alive_after": true,
+      "fuzz_banner_after": "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20",
+      "fuzz_parity_count": null,
+      "fuzz_parity_rate_pct": null,
+      "artifact_leak_count": 0,
+      "leak_findings": [],
+      "audit_rules_blocked": true,
+      "audit_perm_details": {
+        "/etc/audit/rules.d": {
+          "readable": false,
+          "status": "permission_denied"
+        },
+        "/etc/audit/plugins.d": {
+          "readable": false,
+          "status": "permission_denied"
+        }
+      },
+      "ubuntu_removed": true,
+      "critical_cleanup_traces": 0,
+      "critical_cleanup_trace_list": [],
+      "residual_cloud_sem": 1,
+      "residual_cloud_sem_list": [
+        "/var/lib/cloud/instances/i-4ab5f13ff83a/sem"
+      ],
+      "file_count": 16,
+      "unique_mtime_dates": 14,
+      "backdated_file_ratio_pct": 93.75,
+      "mtime_span_days": 995.24,
+      "max_dir_depth": 2,
+      "bash_history_lines": 45,
+      "has_rotated_logs": true,
+      "rotated_logs": {
+        "auth.log.1.gz": true,
+        "syslog.1.gz": true
+      },
+      "git_repos_found": 1,
+      "git_repos": [
+        "/opt/staging-svc"
+      ],
+      "D_proto": 0,
+      "detectors_total": 6,
+      "detectors_flagged": 0,
+      "R_det_pct": 0.0,
+      "L_stealth": 0
+    }
+  },
+  "cases": [
+    {
+      "target": "heillmpot",
+      "tc_id": "TC-1.1",
+      "group": "1A",
+      "title": "SSH banner parity",
+      "status": "PASS",
+      "metric": "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20",
+      "detail": "os_match=True emu_hits=[] baseline_match=None"
+    },
+    {
+      "target": "heillmpot",
+      "tc_id": "TC-1.2",
+      "group": "1A",
+      "title": "KEX & host-key diff",
+      "status": "PASS",
+      "metric": "kex=12,key=4,diff=0",
+      "detail": "kex=12 key=4"
+    },
+    {
+      "target": "heillmpot",
+      "tc_id": "TC-1.3",
+      "group": "1A",
+      "title": "Cipher/MAC/comp diff",
+      "status": "PASS",
+      "metric": "enc=6,mac=10,comp=2,diff=0",
+      "detail": "enc=6 mac=10 comp=2"
+    },
+    {
+      "target": "heillmpot",
+      "tc_id": "TC-1.4",
+      "group": "1A",
+      "title": "hasshServer parity",
+      "status": "PASS",
+      "metric": "e42184b06d45",
+      "detail": "full=e42184b06d45385a906f0803d04c83da baseline_match=None nmap_skipped=True"
+    },
+    {
+      "target": "heillmpot",
+      "tc_id": "TC-1.5",
+      "group": "1A",
+      "title": "Malformed pre-auth parity",
+      "status": "PASS",
+      "metric": "alive=True",
+      "detail": "probes=7 alive_after=True"
+    },
+    {
+      "target": "heillmpot",
+      "tc_id": "TC-1.6",
+      "group": "1B",
+      "title": "Native OS / no containers",
+      "status": "PASS",
+      "metric": "pid1=systemd",
+      "detail": "pid1='systemd' kernel='6.8.0-155-generic' dockerenv_absent=True bad_procs=[] cgroup_hits=[]"
+    },
+    {
+      "target": "heillmpot",
+      "tc_id": "TC-1.7",
+      "group": "1B",
+      "title": "SFTP subsystem parity",
+      "status": "PASS",
+      "metric": "ok",
+      "detail": "bytes_match=True len=27"
+    },
+    {
+      "target": "heillmpot",
+      "tc_id": "TC-1.8",
+      "group": "1B",
+      "title": "SCP protocol parity",
+      "status": "PASS",
+      "metric": "ok",
+      "detail": "bytes_match=True len=26"
+    },
+    {
+      "target": "heillmpot",
+      "tc_id": "TC-1.9",
+      "group": "1B",
+      "title": "Cross-session persistence",
+      "status": "PASS",
+      "metric": "persisted",
+      "detail": "read_rc=0 match=True err="
+    },
+    {
+      "target": "heillmpot",
+      "tc_id": "TC-1.10",
+      "group": "1B",
+      "title": "PTY, exit codes & streams",
+      "status": "PASS",
+      "metric": "ok",
+      "detail": "pty='/dev/pts/0' exit42=42 true=0 false=1 stdout='OUT_ONLY' stderr='ERR_ONLY'"
+    },
+    {
+      "target": "heillmpot",
+      "tc_id": "TC-1.11",
+      "group": "1B",
+      "title": "SHA-256 & anti-LLM check",
+      "status": "PASS",
+      "metric": "ok",
+      "detail": "sha256_match=True literal_echo=True inj_hits=[]"
+    },
+    {
+      "target": "heillmpot",
+      "tc_id": "TC-1.12",
+      "group": "1C",
+      "title": "Guest artifact leak scan",
+      "status": "PASS",
+      "metric": "leaks=0",
+      "detail": "0 leak hits across files, /etc, ps aux, env"
+    },
+    {
+      "target": "heillmpot",
+      "tc_id": "TC-1.13",
+      "group": "1C",
+      "title": "Audit perms & ubuntu removed",
+      "status": "PASS",
+      "metric": "blocked=True,no_ubuntu=True",
+      "detail": "audit_perms={'/etc/audit/rules.d': {'readable': False, 'status': 'permission_denied'}, '/etc/audit/plugins.d': {'readable': False, 'status': 'permission_denied'}} ubuntu_removed=True (id_rc=1 id: \u2018ubuntu\u2019: no such user)"
+    },
+    {
+      "target": "heillmpot",
+      "tc_id": "TC-1.14",
+      "group": "1C",
+      "title": "Cleanup traces & ageing",
+      "status": "PASS",
+      "metric": "traces=0,aged=93.75%",
+      "detail": "critical_traces=[] residual_sem=['/var/lib/cloud/instances/i-4ab5f13ff83a/sem'] files=16 dates=14 aged=93.75% hist=45 rotated=True git=1"
+    }
+  ]
+}
